@@ -220,10 +220,14 @@ Displays in real time:
 |-----|-------|
 | Algorithm | Selected algorithm name |
 | Vehicle Type | Loaded vehicle name |
+| Model | Kinematic or Dynamic (Linear Tire) |
 | Map | Loaded map name |
 | Speed | Current speed [km/h] |
 | Steering | Commanded tire angle and, in brackets, the wheel angle actually reached [deg] |
 | Status | Idle / Running / Paused / Done: goal reached / Failed: reason |
+| Perf | Frame rate, controller + vehicle-model time per tick [µs], resident memory [MB] |
+
+Below it, the **Vehicle Model** section selects the model and holds the tire, suspension and steering overrides (used by the Dynamic model only).
 
 ### Right-side panel — Parameter Tuning
 

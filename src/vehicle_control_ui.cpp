@@ -1516,8 +1516,9 @@ void VehicleControlUI::RenderSimulationScreen() {
         ImGui::SameLine();
         ImGui::TextColored(statusColor, "%s", statusStr);
         ImGui::SetCursorPos(ImVec2(10.0f, infoY + 8.0f + rowH * 8));
-        ImGui::TextDisabled("Perf         : %.0f fps | tick %.2f ms | %.0f MB",
-                            perfFrameMs_ > 0.0 ? 1000.0 / perfFrameMs_ : 0.0, perfTickMs_, perfRssMb_);
+        // tick in microseconds: LQR / Pure Pursuit ticks are a few us and read "0.00 ms" otherwise
+        ImGui::TextDisabled("Perf         : %.0f fps | tick %.1f us | %.0f MB",
+                            perfFrameMs_ > 0.0 ? 1000.0 / perfFrameMs_ : 0.0, perfTickMs_ * 1000.0, perfRssMb_);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Frame rate (drops to a few fps while idle by design), controller + vehicle-model\n"
                               "time per simulation tick, and resident memory of the process.");

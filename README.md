@@ -3,6 +3,10 @@
 A desktop simulation environment for visualising and testing vehicle path-tracking algorithms.
 Built with C++17, Dear ImGui, ImPlot, GLFW, and OpenGL 3.3.
 
+![Car 01 following the Sine Wave Map with Pure Pursuit (3x speed)](docs/pics/simulation/run.gif)
+
+*Car 01 on the Sine Wave Map with Pure Pursuit, 3× real time ([MP4](docs/pics/simulation/run.mp4)).*
+
 ---
 
 ## Features
@@ -14,7 +18,8 @@ Built with C++17, Dear ImGui, ImPlot, GLFW, and OpenGL 3.3.
 - **Bounded parameters** — every slider range comes from one table (`include/tuning_limits.hpp`). Steering-angle sliders stop at the vehicle's real maximum tire angle, and under the **Dynamic (Linear Tire)** model every Max Speed slider stops at the selected path's speed cap (computed from path curvature, tire friction and steering rate). Out-of-range values in a JSON file are clamped into the same ranges and listed in an on-screen notification.
 - **Run outcome** — a run ends as **Done: goal reached** (within 1 m of the goal, or across the goal line near the path) or **Failed** on a collision, leaving the map, or a timeout. The vehicle body is checked against every obstacle each step.
 - **Fixed-step simulation** — controller and vehicle model always advance in 1/60 s steps, independent of the display frame rate, so a run is reproducible on any machine.
-- **Real-time telemetry** — speed (km/h), commanded steering and the wheel angle the actuator has actually reached (deg) are displayed live in the right info panel, plus a performance row (frame rate, controller + vehicle-model time per tick, resident memory).
+- **Two vehicle models** — **Kinematic** (ideal bicycle, instant steering) and **Dynamic (Linear Tire)** (lateral slip, rate-limited steering actuator, tire friction limit), switchable mid-run.
+- **Real-time telemetry** — speed (km/h), commanded steering and the wheel angle the actuator has actually reached (deg) are displayed live in the right info panel, plus a performance row (frame rate, controller + vehicle-model time per tick in µs, resident memory).
 - **JSON-driven configuration** — vehicles, maps, paths, and algorithm parameters are all defined in plain JSON files; no recompilation needed to add or tune scenarios.
 - **Auto-discovery** — the UI automatically lists all vehicle files and map directories found under `data/`.
 - **Application icon** — the window and dock entry display the project icon (`vca_application_icon.png`).
@@ -49,9 +54,13 @@ VehicleControlAlgorithms/
 │       ├── vehicle01.json   # Bus 01 — city bus dynamics & geometry
 │       └── vehicle02.json   # Car 01 — passenger car dynamics & geometry
 ├── docs/
-│   ├── lqr.md
-│   ├── pipeline.md
-│   └── pure_pursuit.md
+│   ├── pipeline.md          # End-to-end data flow: loading, control loop, rendering, termination
+│   ├── lqr.md               # 6-state actuator-aware LQR
+│   ├── pure_pursuit.md
+│   ├── audit/               # Audit reports (v3 current, v2 kept for comparison)
+│   ├── pics/                # README screenshots and video
+│   ├── vehicle_model_guideline/  # Layered vehicle-model design + implementation status
+│   └── vehicle_dynamics_doc/     # Third-party vehicle dynamics reference papers (PDF)
 ├── tools/
 │   ├── generate_map02_path.py   # Regenerates and verifies map_02/path.json
 │   ├── smooth_path.py           # Clothoid-smooths a map path (used for map_01, map_03)
@@ -231,7 +240,7 @@ The container couldn't authenticate with your host's X server. Run `xhost +local
 
 ### 1. Launch and configure
 
-On startup the main menu presents four steps. **Start Simulation** stays disabled until all three selections have been made.
+On startup the main menu presents four steps. **Start Simulation** stays disabled until all three selections have been made; each completed selection gets a green check and its name.
 
 ![Main Menu](docs/pics/menu/main_menu.png)
 
@@ -260,7 +269,7 @@ Click **Select Algorithm** and choose the path-tracking controller to use.
 | Adaptive Pure Pursuit | Look-ahead scales with speed and path curvature |
 | LQR | Optimal state-feedback via discrete Riccati equation |
 | Stanley | Front-axle geometry with cross-track + heading correction |
-| MPC | Gradient-descent model predictive control |
+| MPC | Linear model predictive control: small quadratic program with steering-angle and steering-rate limits |
 | MPPI | Sampling-based model predictive path integral control |
 
 ![Select Algorithm](docs/pics/menu/select_algorithm.png)
@@ -269,7 +278,7 @@ Click **Select Algorithm** and choose the path-tracking controller to use.
 
 ### 4. Select a map
 
-Click **Select Map** to see all map directories discovered under `data/maps/`.
+Click **Select Map** to see all map directories discovered under `data/maps/` (see [Included Maps](#included-maps)).
 
 ![Select Map](docs/pics/menu/select_map.png)
 
@@ -277,9 +286,13 @@ Click **Select Map** to see all map directories discovered under `data/maps/`.
 
 ### 5. Simulation screen
 
-Once all three selections are confirmed, click **Start Simulation** from the main menu. The map is drawn with obstacles (grey), the reference path (green), the start marker (circle), and the goal marker (square). The right panel shows the Simulation Info and Parameter Tuning sections.
+Once all three selections are confirmed, click **Start Simulation** from the main menu. The map is drawn in metres with obstacles (grey), the reference path (green), the start marker (green circle), and the goal marker (red square). The right panel has three sections:
 
-Click **Start Simulation** in the right panel to begin.
+- **Simulation Info** — algorithm, vehicle, model, map, speed, steering (commanded and, in brackets, the wheel angle actually reached), status and a performance row.
+- **Vehicle Model** — choose **Kinematic** or **Dynamic (Linear Tire)**, and override the tire, suspension and steering values of the Dynamic model.
+- **Parameter Tuning** — the active algorithm's parameters (see step 6).
+
+Click **Start Simulation** in the right panel to begin. The ‹ button at the top left returns to the main menu.
 
 ![Simulation Screen](docs/pics/simulation/simulation.png)
 
@@ -305,13 +318,21 @@ When Override is not enabled, sliders are visible but greyed out, showing the cu
 
 ---
 
-### 7. Pure Pursuit running
+### 7. Running a simulation
 
-With the simulation running the vehicle (blue rectangle) follows the reference path. The yellow dot is the current lookahead target; the blue dot trail shows where the rear axle has been. Speed and steering angle update in real time in the right panel. Click **Stop** to pause (status **Paused**), **Resume** to continue, or **Restart** after the run has ended (**Done** or **Failed**) to run again from the start position.
+With the simulation running the vehicle (blue body with its four wheels) follows the reference path. The yellow dot is the algorithm's current target point on the path; the blue dot trail shows where the rear axle has been. Speed and steering update in real time in the right panel. Click **Stop** to pause (status **Paused**), **Resume** to continue, or **Restart** after the run has ended to run again from the start position.
 
-![Pure Pursuit Running](docs/pics/path_tracking/pure_pursuit/pure_pursuit.png)
+![Pure Pursuit running](docs/pics/simulation/running.png)
 
-![Pure Pursuit Full Run](docs/pics/path_tracking/pure_pursuit/pure_pursuit.gif)
+The run ends as **Done: goal reached** within 1 m of the goal (or across the goal line near the path), or as **Failed** with the reason: collision, left the map, or timeout. **Save Debug CSV** writes every simulation tick of the run to `debug_logs/`.
+
+![Run finished at the goal](docs/pics/simulation/done.png)
+
+Under the **Dynamic (Linear Tire)** model, Max Speed is capped for the selected path (here 4.1 m/s for Bus 01 on the Trapezoidal Course), and values from the JSON file above the vehicle's limits are lowered with a notification:
+
+![Bus 01 with MPC under the Dynamic model](docs/pics/simulation/running_bus_mpc_dynamic.png)
+
+The full Car 01 run is in the video at the top of this page ([MP4](docs/pics/simulation/run.mp4)).
 
 ---
 
@@ -320,15 +341,17 @@ With the simulation running the vehicle (blue rectangle) follows the reference p
 1. Create a directory under `data/maps/`, e.g. `data/maps/map_04/`.
 2. Add `map.json` following the schema:
 
+All values are in metres, and the world must be large enough for the vehicle bodies (Bus 01 is 8.7 m long and 2.5 m wide).
+
 ```json
 {
   "name": "My Map",
-  "world": { "width": 12.0, "height": 6.0 },
-  "start": { "x": 0.5, "y": 3.0 },
-  "goal":  { "x": 11.5, "y": 3.0 },
-  "vehicle_radius": 0.2,
+  "world": { "width": 120.0, "height": 60.0 },
+  "start": { "x": 6.0, "y": 30.0 },
+  "goal":  { "x": 114.0, "y": 30.0 },
+  "vehicle_radius": 2.0,
   "obstacles": [
-    { "id": "wall_a", "shape": "rectangle", "x": 2.0, "y": 0.0, "width": 0.5, "height": 3.0 }
+    { "id": "wall_a", "shape": "rectangle", "x": 50.0, "y": 0.0, "width": 5.0, "height": 20.0 }
   ]
 }
 ```
@@ -340,10 +363,17 @@ With the simulation running the vehicle (blue rectangle) follows the reference p
   "map_name": "My Map",
   "algorithm": "A*",
   "waypoints": [
-    { "x": 0.5, "y": 3.0 },
-    { "x": 11.5, "y": 3.0 }
+    { "x": 6.0, "y": 30.0 },
+    { "x": 114.0, "y": 30.0 }
   ]
 }
+```
+
+Use roughly 1 m between waypoints. Check the path against both vehicles before using it, and smooth its corners if needed:
+
+```bash
+python3 tools/smooth_path.py map_04 --check-only   # tightest bend vs turning radius, body clearance
+python3 tools/smooth_path.py map_04                # clothoid-smooth the corners, then write path.json if it passes
 ```
 
 The map will appear automatically in the **Select Map** popup at next launch.
@@ -476,6 +506,18 @@ All parameters for all algorithms can be adjusted live at runtime via the **Para
 Every config value is clamped into the slider range when the file is loaded; a value that is out of range or not a number is listed in a "Config file adjusted" notification.
 
 **MPC** linearises the error dynamics around the path's feed-forward steering angle and solves a small quadratic program over steering increments, with box limits on the steering angle and the actuator rate (FISTA, projected gradient). **MPPI** samples steering sequences and rolls them out with the real speed and the actuator's rate limit; at low speed its rollout step stretches so the horizon always previews at least 2.5 wheelbases. LQR, MPC and MPPI plan from the wheel angle the actuator has actually reached (`VehicleState::steering_angle`) and with the actuator of the selected model: the vehicle's steering rate under **Dynamic (Linear Tire)** (when its file enables rate limiting), instant steering under **Kinematic**. Switching the model mid-run updates the rate without resetting the controller.
+
+---
+
+## Documentation
+
+| Document | Content |
+|----------|---------|
+| [docs/pipeline.md](docs/pipeline.md) | Data flow from loading to the control loop, rendering and termination |
+| [docs/lqr.md](docs/lqr.md) | The 6-state, actuator-aware LQR |
+| [docs/pure_pursuit.md](docs/pure_pursuit.md) | Pure Pursuit geometry |
+| [docs/vehicle_model_guideline/](docs/vehicle_model_guideline/) | Layered vehicle-model design and implementation status |
+| [docs/audit/vca_audit_report_v3.html](docs/audit/vca_audit_report_v3.html) | Latest audit: test results for every map, vehicle, algorithm and model (open in a browser) |
 
 ---
 
